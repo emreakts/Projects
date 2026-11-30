@@ -1,0 +1,5 @@
+[
+  {"name": "gmail-ana", "provider": "gmail", "email": "adiniz@gmail.com", "password": "uygulama-sifresi"},
+  {"name": "outlook-ana", "provider": "outlook", "email": "adiniz@outlook.com", "password": "uygulama-sifresi"},
+  {"name": "proton-ana", "provider": "proton", "email": "adiniz@proton.me", "password": "bridge-sifresi"}
+]

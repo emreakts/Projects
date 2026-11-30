@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail Paneli</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#1c1f24; --muted:#6b7280; --accent:#2563eb; --line:#e5e7eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14161a; --card:#1d2026; --text:#e8eaed; --muted:#9aa0a6; --accent:#6ea0ff; --line:#2c3038; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:900px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; } h2 { font-size:16px; margin:0 0 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:16px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  input, select, button { font:inherit; padding:8px 10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+  button { background:var(--accent); color:#fff; border:0; cursor:pointer; }
+  .msg { padding:8px 0; border-bottom:1px solid var(--line); cursor:pointer; }
+  .msg.unread { font-weight:600; }
+  .muted { color:var(--muted); font-size:13px; }
+  code { background:var(--bg); padding:2px 6px; border-radius:6px; }
+  pre { white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Mail Paneli</h1>
+
+  <section class="card">
+    <h2>Alias oluştur</h2>
+    <div class="row">
+      <select id="provider">
+        <option value="gmail">Gmail (+etiket)</option>
+        <option value="proton">Proton (SimpleLogin)</option>
+        <option value="outlook">Outlook (elle eklenen)</option>
+      </select>
+      <select id="style" title="Gmail stili">
+        <option value="plus">+etiket</option>
+        <option value="dot">noktalı (siteler + kabul etmezse)</option>
+      </select>
+      <input id="service" placeholder="Servis adı (örn. binance)">
+      <input id="manual" placeholder="Outlook alias adresi" style="display:none">
+      <button id="create">Oluştur</button>
+    </div>
+    <p class="muted">Her servis için tek alias tutulur; aynı servisi tekrar girerseniz mevcut adres gösterilir.</p>
+    <p id="result"></p>
+    <div id="aliases"></div>
+  </section>
+
+  <section class="card">
+    <h2>Gelen kutusu</h2>
+    <div class="row"><button id="refresh">Yenile</button></div>
+    <div id="inbox"></div>
+    <pre id="reader"></pre>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+$("provider").onchange = () => {
+  $("manual").style.display = $("provider").value === "outlook" ? "" : "none";
+  $("style").style.display = $("provider").value === "gmail" ? "" : "none";
+};
+
+async function loadAliases() {
+  const r = await fetch("/api/aliases"); const items = await r.json();
+  $("aliases").innerHTML = items.map(a => `<div class="muted">${esc(a.provider)} · ${esc(a.service)} → <code>${esc(a.alias)}</code></div>`).join("");
+}
+
+$("create").onclick = async () => {
+  const body = { provider: $("provider").value, service: $("service").value, alias: $("manual").value || null, style: $("style").value };
+  const r = await fetch("/api/alias", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+  const d = await r.json();
+  $("result").innerHTML = r.ok
+    ? `${d.existing ? "Mevcut alias" : "Yeni alias"}: <code>${esc(d.alias)}</code>`
+    : `Hata: ${esc(d.detail)}`;
+  loadAliases();
+};
+
+async function loadInbox() {
+  $("inbox").textContent = "Yükleniyor…";
+  const r = await fetch("/api/messages"); const items = await r.json();
+  $("inbox").innerHTML = items.map(m => m.error
+    ? `<div class="msg muted">${esc(m.account)}: ${esc(m.error)}</div>`
+    : `<div class="msg ${m.unread ? "unread" : ""}" data-a="${esc(m.account)}" data-i="${esc(m.id)}">
+         <div>${esc(m.subject) || "(konu yok)"}</div><div class="muted">${esc(m.account)} · ${esc(m.from)}</div></div>`).join("") || "Mesaj yok.";
+}
+
+$("inbox").onclick = async e => {
+  const el = e.target.closest(".msg[data-a]"); if (!el) return;
+  const r = await fetch(`/api/message/${encodeURIComponent(el.dataset.a)}/${el.dataset.i}`); const m = await r.json();
+  $("reader").textContent = (m.codes?.length ? `Kod: ${m.codes.join(", ")}\n\n` : "") + m.body;
+};
+
+$("refresh").onclick = loadInbox;
+loadAliases(); loadInbox();
+</script>
+</body>
+</html>
