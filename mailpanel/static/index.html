@@ -58,6 +58,13 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 
 $("provider").onchange = () => {
   $("manual").style.display = $("provider").value === "outlook" ? "" : "none";
+  $("create").textContent = $("provider").value === "proton" ? "Rastgele üret" : "Oluştur";
+};
+
+$("result").onclick = async e => {
+  const b = e.target.closest("#copy"); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.a); b.textContent = "Kopyalandı"; }
+  catch { const r = document.createRange(); r.selectNodeContents(b.previousElementSibling); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = "Seçildi, Ctrl+C"; }
 };
 
 async function loadAliases() {
@@ -70,7 +77,7 @@ $("create").onclick = async () => {
   const r = await fetch("/api/alias", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
   const d = await r.json();
   $("result").innerHTML = r.ok
-    ? `${d.existing ? "Mevcut alias" : "Yeni alias"}: <code>${esc(d.alias)}</code>`
+    ? `${d.existing ? "Mevcut alias" : "Yeni alias"}: <code>${esc(d.alias)}</code> <button id="copy" data-a="${esc(d.alias)}" style="margin-left:8px">Kopyala</button>`
     : `Hata: ${esc(d.detail)}`;
   loadAliases();
 };
