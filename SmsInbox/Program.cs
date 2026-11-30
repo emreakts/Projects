@@ -9,6 +9,8 @@ var cfg = app.Configuration.GetSection("Inbox");
 var apiKey = cfg["ApiKey"] ?? "";
 var twilioToken = cfg["TwilioAuthToken"] ?? "";
 var baseUrl = (cfg["PublicBaseUrl"] ?? "").TrimEnd('/');
+var twilioSid = cfg["TwilioAccountSid"] ?? "";
+var twilioApi = (cfg["TwilioApiBase"] ?? "https://api.twilio.com").TrimEnd('/');
 var cs = $"Data Source={cfg["DbPath"] ?? "inbox.db"}";
 
 if (apiKey.Length < 24) throw new InvalidOperationException("Inbox__ApiKey en az 24 karakter olmalı.");
@@ -71,4 +73,57 @@ app.MapGet("/messages", (HttpRequest req, string to, long? afterId) =>
     return Results.Ok(list);
 });
 
+// ---- Numara yönetimi (yalnızca sahibi: X-Api-Key). Twilio hesabınızdaki numaraları siteden yönetir. ----
+var http = new HttpClient();
+if (twilioSid.Length > 0)
+    http.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{twilioSid}:{twilioToken}")));
+string Acc(string path) => $"{twilioApi}/2010-04-01/Accounts/{twilioSid}/{path}";
+async Task<IResult> Relay(HttpResponseMessage r) =>
+    Results.Content(await r.Content.ReadAsStringAsync(), "application/json", statusCode: (int)r.StatusCode);
+
+// Satın alınabilir numaraları ara: GET /numbers/available?country=US&contains=555
+app.MapGet("/numbers/available", async (HttpRequest req, string country, string? contains) =>
+{
+    if (!Authorized(req)) return Results.Unauthorized();
+    if (twilioSid.Length == 0) return Results.Problem("Inbox__TwilioAccountSid ayarlı değil.");
+    if (country.Length != 2 || !country.All(char.IsLetter)) return Results.BadRequest(new { error = "country 2 harfli ülke kodu olmalı." });
+    var q = "SmsEnabled=true&PageSize=20" + (string.IsNullOrEmpty(contains) ? "" : "&Contains=" + Uri.EscapeDataString(contains));
+    return await Relay(await http.GetAsync(Acc($"AvailablePhoneNumbers/{country.ToUpperInvariant()}/Mobile.json?{q}")));
+});
+
+// Numara kirala (ÜCRETLİ): POST /numbers {"phoneNumber":"+1...","confirm":true}
+app.MapPost("/numbers", async (HttpRequest req, RentRequest body) =>
+{
+    if (!Authorized(req)) return Results.Unauthorized();
+    if (twilioSid.Length == 0) return Results.Problem("Inbox__TwilioAccountSid ayarlı değil.");
+    if (!body.Confirm) return Results.BadRequest(new { error = "Kiralama ücretlidir; onaylamak için confirm:true gönderin." });
+    var form = new FormUrlEncodedContent(new Dictionary<string, string>
+    {
+        ["PhoneNumber"] = body.PhoneNumber,
+        ["SmsUrl"] = baseUrl + "/webhook/twilio",   // gelen SMS'ler otomatik bu servise gelir
+        ["SmsMethod"] = "POST",
+    });
+    return await Relay(await http.PostAsync(Acc("IncomingPhoneNumbers.json"), form));
+});
+
+// Kiraladığım numaralar
+app.MapGet("/numbers", async (HttpRequest req) =>
+{
+    if (!Authorized(req)) return Results.Unauthorized();
+    if (twilioSid.Length == 0) return Results.Problem("Inbox__TwilioAccountSid ayarlı değil.");
+    return await Relay(await http.GetAsync(Acc("IncomingPhoneNumbers.json")));
+});
+
+// Numarayı bırak (kira durur): DELETE /numbers/{sid}
+app.MapDelete("/numbers/{sid}", async (HttpRequest req, string sid) =>
+{
+    if (!Authorized(req)) return Results.Unauthorized();
+    if (twilioSid.Length == 0) return Results.Problem("Inbox__TwilioAccountSid ayarlı değil.");
+    if (!System.Text.RegularExpressions.Regex.IsMatch(sid, "^PN[0-9a-fA-F]{32}$")) return Results.BadRequest(new { error = "Geçersiz numara SID'i." });
+    var r = await http.DeleteAsync(Acc($"IncomingPhoneNumbers/{sid}.json"));
+    return r.IsSuccessStatusCode ? Results.NoContent() : await Relay(r);
+});
+
 app.Run();
+
+record RentRequest(string PhoneNumber, bool Confirm);
