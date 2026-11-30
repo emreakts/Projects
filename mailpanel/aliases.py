@@ -1,6 +1,6 @@
 """Servis başına tek alias üretici ve kayıt defteri.
 
-- Gmail   : kullanici+servis@gmail.com (plus-adresleme)
+- Gmail   : servis başına tek noktalı varyant (a.d.i.n@gmail.com)
 - Proton  : SimpleLogin API ile alias (SIMPLELOGIN_API_KEY gerekir)
 - Outlook : herkese açık API yok; elle eklenen alias kayda geçirilir
 
@@ -29,7 +29,6 @@ class AliasRequest(BaseModel):
     service: str
     account: str | None = None  # accounts.json içindeki hesap adı (gmail için)
     alias: str | None = None  # outlook için elle eklenen adres
-    style: str = "plus"  # gmail için: plus (+etiket) | dot (servis başına tek noktalı varyant)
 
 
 def norm(service: str) -> str:
@@ -51,16 +50,14 @@ def find(provider: str, service: str) -> dict | None:
     return next((a for a in load() if a["provider"] == provider and a["service"] == service), None)
 
 
-def gmail_alias(service: str, account: str | None, style: str = "plus") -> str:
+def gmail_alias(service: str, account: str | None) -> str:
     accounts = json.loads(ACCOUNTS.read_text(encoding="utf-8")) if ACCOUNTS.exists() else []
     gm = [a for a in accounts if a["provider"] == "gmail" and (account is None or a["name"] == account)]
     if not gm:
         raise HTTPException(404, "Gmail hesabı bulunamadı (accounts.json)")
     local, domain = gm[0]["email"].split("@")
     local = local.split("+")[0]
-    if style == "dot":
-        return f"{dot_variant(local, service)}@{domain}"
-    return f"{local}+{service}@{domain}"
+    return f"{dot_variant(local, service)}@{domain}"
 
 
 def dot_variant(local: str, service: str) -> str:
@@ -110,9 +107,7 @@ def create_alias(req: AliasRequest):
         return {**existing, "existing": True}
 
     if req.provider == "gmail":
-        if req.style not in ("plus", "dot"):
-            raise HTTPException(400, "Bilinmeyen stil")
-        addr = gmail_alias(service, req.account, req.style)
+        addr = gmail_alias(service, req.account)
     elif req.provider == "proton":
         addr = proton_alias(service)
     elif req.provider == "outlook":

@@ -36,10 +36,6 @@
         <option value="proton">Proton (SimpleLogin)</option>
         <option value="outlook">Outlook (elle eklenen)</option>
       </select>
-      <select id="style" title="Gmail stili">
-        <option value="plus">+etiket</option>
-        <option value="dot">noktalı (siteler + kabul etmezse)</option>
-      </select>
       <input id="service" placeholder="Servis adı (örn. binance)">
       <input id="manual" placeholder="Outlook alias adresi" style="display:none">
       <button id="create">Oluştur</button>
@@ -62,7 +58,6 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 
 $("provider").onchange = () => {
   $("manual").style.display = $("provider").value === "outlook" ? "" : "none";
-  $("style").style.display = $("provider").value === "gmail" ? "" : "none";
 };
 
 async function loadAliases() {
@@ -71,7 +66,7 @@ async function loadAliases() {
 }
 
 $("create").onclick = async () => {
-  const body = { provider: $("provider").value, service: $("service").value, alias: $("manual").value || null, style: $("style").value };
+  const body = { provider: $("provider").value, service: $("service").value, alias: $("manual").value || null };
   const r = await fetch("/api/alias", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
   const d = await r.json();
   $("result").innerHTML = r.ok
