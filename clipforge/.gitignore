@@ -1,0 +1,6 @@
+config.toml
+storage/
+.venv/
+__pycache__/
+resource/fonts/
+resource/songs/
